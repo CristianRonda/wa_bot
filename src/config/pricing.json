@@ -1,0 +1,33 @@
+{
+  "models": {
+    "llama-3.3-70b-versatile": {
+      "input_per_1m_tokens": 0.59,
+      "output_per_1m_tokens": 0.79,
+      "currency": "USD",
+      "last_updated": "2026-03-07"
+    },
+    "llama-3.1-70b-versatile": {
+      "input_per_1m_tokens": 0.59,
+      "output_per_1m_tokens": 0.79,
+      "currency": "USD",
+      "last_updated": "2026-03-07"
+    },
+    "llama-3.1-8b-instant": {
+      "input_per_1m_tokens": 0.05,
+      "output_per_1m_tokens": 0.08,
+      "currency": "USD",
+      "last_updated": "2026-03-07"
+    },
+    "mixtral-8x7b-32768": {
+      "input_per_1m_tokens": 0.24,
+      "output_per_1m_tokens": 0.24,
+      "currency": "USD",
+      "last_updated": "2026-03-07"
+    }
+  },
+  "notes": {
+    "source": "Groq API Pricing - https://groq.com/pricing",
+    "description": "Official Groq pricing. Edit this file to update costs for analysis.",
+    "calculation": "cost = (input_tokens / 1000000 * input_per_1m_tokens) + (output_tokens / 1000000 * output_per_1m_tokens)"
+  }
+}

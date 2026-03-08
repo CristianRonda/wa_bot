@@ -12,5 +12,5 @@ fi
 
 echo ""
 echo "✨ Sesión limpiada. Ahora puedes ejecutar:"
-echo "   bun run bot"
+echo "   yarn bot"
 echo ""

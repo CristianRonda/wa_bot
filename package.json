@@ -10,6 +10,7 @@
     "reset-session": "rm -rf auth_info && echo '✅ Sesión limpiada. Ahora ejecuta: yarn bot'",
     "admin": "tsx src/cli/admin.ts",
     "ingest": "tsx src/cli/ingest.ts",
+    "ingest:products": "tsx src/cli/ingest-products.ts",
     "migrate": "tsx src/cli/migrate.ts",
     "test": "vitest run",
     "lint": "biome lint .",
@@ -31,13 +32,18 @@
     "@langchain/core": "^1.1.26",
     "@langchain/google-genai": "^2.1.19",
     "@langchain/groq": "^1.1.2",
+    "@types/react": "^19.2.14",
     "@whiskeysockets/baileys": "^6.7.21",
     "apache-arrow": "^21.1.0",
     "better-sqlite3": "^12.6.2",
     "dotenv": "^17.3.1",
+    "ink": "^6.8.0",
+    "ink-select-input": "^6.2.0",
+    "ink-text-input": "^6.0.0",
     "pdf-parse": "^1.1.1",
     "pino": "^10.3.1",
     "qrcode-terminal": "^0.12.0",
+    "react": "^19.2.4",
     "vectordb": "0.4.20"
   }
 }
