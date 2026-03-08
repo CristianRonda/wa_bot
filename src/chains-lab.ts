@@ -14,10 +14,10 @@ function cleanText(input: { text: string; estilo: string }) {
   cleaned = cleaned.replace(/https?:\/\/\S+|www\.\S+/g, "");
   // Eliminar caracteres especiales innecesarios (dejamos letras, números y espacios básicos)
   cleaned = cleaned.replace(/[^\w\sáéíóúÁÉÍÓÚñÑ]/g, "");
-  
+
   return {
     texto_limpio: cleaned.trim(),
-    estilo: input.estilo
+    estilo: input.estilo,
   };
 }
 
@@ -25,11 +25,11 @@ function cleanText(input: { text: string; estilo: string }) {
  * 2. PROMPTS
  */
 const paraphrasePrompt = PromptTemplate.fromTemplate(
-  "Parafrasear el siguiente texto limpio usando un estilo {estilo}.\n\nTexto: {texto_limpio}"
+  "Parafrasear el siguiente texto limpio usando un estilo {estilo}.\n\nTexto: {texto_limpio}",
 );
 
 const summaryPrompt = PromptTemplate.fromTemplate(
-  "Genera un resumen muy breve (máximo 15 palabras) del siguiente texto parafraseado:\n\n{paraphrase}"
+  "Genera un resumen muy breve (máximo 15 palabras) del siguiente texto parafraseado:\n\n{paraphrase}",
 );
 
 /**
@@ -42,16 +42,17 @@ const chain = RunnableSequence.from([
   // Paso 2: Paráfrasis (LLM) + Rescate del original
   {
     paraphrase: paraphrasePrompt.pipe(model).pipe(new StringOutputParser()),
-    original: (input) => input.texto_limpio
+    original: (input) => input.texto_limpio,
   },
   // Paso 3: Resumen (Reto / LLM) - Consolidando salida final
   {
     texto_parafraseado: (input) => input.paraphrase,
-    resumen: (input) => summaryPrompt.pipe(model).pipe(new StringOutputParser()).invoke({ 
-      paraphrase: input.paraphrase 
-    }),
-    original: (input) => input.original
-  }
+    resumen: (input) =>
+      summaryPrompt.pipe(model).pipe(new StringOutputParser()).invoke({
+        paraphrase: input.paraphrase,
+      }),
+    original: (input) => input.original,
+  },
 ]);
 
 /**
@@ -60,11 +61,11 @@ const chain = RunnableSequence.from([
 async function runLab() {
   const input = {
     text: "¡Hola a todos! 🌟 Visiten https://google.com para más info... El clima en Monterrey, México, es increíble hoy!!!",
-    estilo: "mexicano muy norteño"
+    estilo: "mexicano muy norteño",
   };
 
   logWithTime("Iniciando Laboratorio de Cadenas...", "CHAINS");
-  
+
   const result = await chain.invoke(input);
 
   console.log("\n==================================================");
@@ -75,7 +76,7 @@ async function runLab() {
   console.log("IA (RESUMEN):", result.resumen);
   console.log("IA (ORIGINAL RESCATADO):", result.original);
   console.log("==================================================\n");
-  
+
   logWithTime("Laboratorio finalizado.", "CHAINS");
 }
 

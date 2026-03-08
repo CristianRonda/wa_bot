@@ -14,10 +14,13 @@ export class LanceDBRetriever extends BaseRetriever {
 
   async _getRelevantDocuments(query: string): Promise<Document[]> {
     const results = await similaritySearch(query, this.k);
-    
-    return results.map(r => new Document({
-      pageContent: r.pageContent,
-      metadata: r.metadata
-    }));
+
+    return results.map(
+      (r) =>
+        new Document({
+          pageContent: r.pageContent,
+          metadata: r.metadata,
+        }),
+    );
   }
 }

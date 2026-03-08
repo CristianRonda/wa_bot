@@ -5,11 +5,11 @@ import { WebSearchRetriever } from "./src/search-retriever";
 async function main() {
   const args = process.argv.slice(2);
   const isWebMode = args.includes("--web");
-  const queryArgs = args.filter(a => a !== "--web");
-  
+  const queryArgs = args.filter((a) => a !== "--web");
+
   const userQuestion = queryArgs[0];
 
-  if(!userQuestion){
+  if (!userQuestion) {
     console.error("Por favor, proporciona una pregunta.");
     process.exit(1);
   }
@@ -25,14 +25,17 @@ async function main() {
     const ragChain = await getRAGEngine(retriever);
 
     // 3. Ejecutar la cadena LCEL
-    const response = await ragChain.invoke({ question: userQuestion });
+    const response = await ragChain.invoke({
+      question: userQuestion,
+      history: "",
+      summary: "",
+    });
 
     console.log("\n==================================================");
     console.log(`PREGUNTA: ${userQuestion}`);
     console.log("--------------------------------------------------");
     console.log(`IA: ${response}`);
     console.log("==================================================\n");
-
   } catch (error) {
     console.error("Error en la ejecución:", error);
   }
