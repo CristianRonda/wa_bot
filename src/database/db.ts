@@ -40,6 +40,8 @@ export function closeDb() {
 
 export interface BlacklistRow {
   phone: string;
+  name: string | null;
+  reason: string | null;
   created_at: string;
 }
 
@@ -61,4 +63,22 @@ export interface AuthSessionRow {
   id: number;
   session_data: Uint8Array;
   updated_at: string;
+}
+
+export interface TokenUsageRow {
+  id: number;
+  chat_id: string;
+  message_id: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  model: string;
+  created_at: string;
+}
+
+export interface WhitelistRow {
+  phone: string;
+  name: string;
+  created_at: string;
 }
