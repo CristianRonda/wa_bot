@@ -9,11 +9,15 @@ import { LanceDBRetriever } from "./retriever";
  * Función que formatea los documentos recuperados para el prompt.
  */
 const formatDocuments = (docs: Document[]) => {
-  return docs.map((doc, i) => {
-    const source = doc.metadata.source ? ` (Fuente: ${doc.metadata.source})` : "";
-    const page = doc.metadata.page ? ` [Pág: ${doc.metadata.page}]` : "";
-    return `${i + 1}. ${doc.pageContent}${source}${page}`;
-  }).join("\n\n");
+  return docs
+    .map((doc, i) => {
+      const source = doc.metadata.source
+        ? ` (Fuente: ${doc.metadata.source})`
+        : "";
+      const page = doc.metadata.page ? ` [Pág: ${doc.metadata.page}]` : "";
+      return `${i + 1}. ${doc.pageContent}${source}${page}`;
+    })
+    .join("\n\n");
 };
 
 import { ConsoleCallbackHandler } from "@langchain/core/tracers/console";
@@ -24,19 +28,25 @@ import { ConsoleCallbackHandler } from "@langchain/core/tracers/console";
  */
 export async function getRAGEngine(
   customRetriever: BaseRetriever = new LanceDBRetriever({ k: 5 }),
-  verbose = false
+  verbose = false,
 ) {
   const retriever = customRetriever;
-  
+
   const ragChain = RunnableSequence.from([
     {
-      context: async (input: { question: string, history: string, summary: string }) => {
+      context: async (input: {
+        question: string;
+        history: string;
+        summary: string;
+      }) => {
         const docs = await retriever.invoke(input.question);
         return formatDocuments(docs);
       },
       question: (input: { question: string }) => input.question,
-      history: (input: { history: string }) => input.history || "No hay historial previo.",
-      summary: (input: { summary: string }) => input.summary || "No hay resumen previo.",
+      history: (input: { history: string }) =>
+        input.history || "No hay historial previo.",
+      summary: (input: { summary: string }) =>
+        input.summary || "No hay resumen previo.",
     },
     prompt,
     model,

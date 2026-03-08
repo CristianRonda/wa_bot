@@ -27,13 +27,16 @@ export async function getVectorStore() {
   }
 
   logWithTime("No se detectó base de datos. Iniciando ingesta única...", "DB");
-  
+
   const rawDocs = await processPDF("./assets/pdf/info.pdf");
 
   // Generar TODOS los embeddings de una vez
   const aiEmbeddings = embeddings();
-  logWithTime(`Generando embeddings para ${rawDocs.length} fragmentos...`, "DB");
-  const texts = rawDocs.map(d => d.pageContent);
+  logWithTime(
+    `Generando embeddings para ${rawDocs.length} fragmentos...`,
+    "DB",
+  );
+  const texts = rawDocs.map((d) => d.pageContent);
   const vectors = await aiEmbeddings.embedDocuments(texts);
 
   // Construir los datos con un esquema uniforme
@@ -57,13 +60,13 @@ export async function getVectorStore() {
 export async function similaritySearch(question: string, k = 5) {
   const table = await getVectorStore();
   const aiEmbeddings = embeddings();
-  
+
   logWithTime("Generando embedding de la pregunta...", "DB");
   const queryVector = await aiEmbeddings.embedQuery(question);
-  
+
   logWithTime("Buscando documentos similares...", "DB");
   const results = await table.search(queryVector).limit(k).execute();
-  
+
   return results.map((r: Record<string, unknown>) => ({
     pageContent: r.text as string,
     metadata: { source: r.source as string, page: r.page as number },
@@ -77,6 +80,9 @@ export function resetDatabase() {
   if (existsSync(DB_PATH)) {
     rmSync(DB_PATH, { recursive: true });
     cachedTable = null;
-    logWithTime("Base de datos eliminada. Se regenerará en la próxima ejecución.", "DB");
+    logWithTime(
+      "Base de datos eliminada. Se regenerará en la próxima ejecución.",
+      "DB",
+    );
   }
 }
