@@ -1,38 +1,44 @@
 import { isBlacklisted } from "../database/blacklist.service";
 import { getDb } from "../database/db";
 import { getMemoryManager } from "../database/memory-manager";
-import { getRAGEngine } from "../rag-engine";
+import { saveTokenUsage } from "../database/token.service";
+import { isWhitelisted } from "../database/whitelist.service";
+import { invokeRAGWithTokens } from "../rag-engine";
 import { getClient, type WaMessage } from "./baileys-client";
+import { AdaptiveRetriever } from "../adaptive-retrieval";
 
-const BOT_NAME = "JR Muebles Agente";
+const BOT_NAME = "JR Muebles";
 const HUMAN_TAKE_DAYS = 4;
 
-const HELP_TEXT = `🤖 *${BOT_NAME}*
+const HELP_TEXT = `👋 *${BOT_NAME} - Asistente Virtual*
 
-¡Hola! Soy ${BOT_NAME}, el asistente virtual de JR Muebles. Puedo ayudarte con:
+Soy el asistente del taller del Maestro Jorge Ronda (ex-Palacio de Gobierno). Estoy aquí para ayudarte a encontrar el mueble perfecto.
 
-📝 *Comandos disponibles:*
-/help - Mostrar este mensaje de ayuda
-/reset - Limpiar mi memoria y empezar de nuevo
+*Puedo ayudarte con:*
+• Información de productos y precios
+• Recomendaciones según tus necesidades
+• Ubicación, horarios y formas de pago
+• Ver nuestro catálogo completo
 
-💬 *Puedo ayudarte con:*
-- Información sobre nuestros muebles
-- Precios y disponibilidad
-- Recomendaciones según tus necesidades
-- Cualquier pregunta sobre nuestros productos
+*Comandos disponibles:*
+/help - Ver este mensaje
+/reset - Empezar conversación nueva
+/humano - Hablar con el Maestro Jorge
 
-💡 *¿Necesitas hablar con una persona?*
-Escríbeme "/humano" y un agente te atenderá personalmente.
+📍 Sur de Quito, Rumichaca Ñan y Cusubamba
+📍 Google Maps: https://maps.app.goo.gl/dN7fRuacg6HVAjEj9
+🌐 Catálogo: https://jrmuebles.vercel.app/catalogo
 
-¡Escríbeme y con gusto te atenderé! 🪑`;
+¿Qué tipo de mueble estás buscando?`;
 
-const HUMAN_TAKING_MESSAGE = `👤 He transferido tu solicitud a un agente humano. 
+const HUMAN_TAKING_MESSAGE = `👤 *Transferido al Maestro Jorge*
 
-Un miembro de nuestro equipo se conectará pronto para ayudarte personalmente.
+Perfecto, he avisado al equipo. El Maestro Jorge o un miembro del taller te atenderá personalmente muy pronto.
 
-💬 Mientras esperas, sigo disponible si tienes otras preguntas.
+Mientras esperas, puedes ver nuestro catálogo completo:
+https://jrmuebles.vercel.app/catalogo
 
-¡Gracias por contactar JR Muebles! 🪑`;
+¡Gracias por confiar en JR Muebles! 🪑`;
 
 export function isImageMessage(msg: WaMessage): boolean {
   return !!msg.message?.imageMessage;
@@ -135,6 +141,13 @@ export async function handleIncomingMessage(msg: WaMessage): Promise<boolean> {
       return false;
     }
 
+    // QA whitelist mode: only respond to whitelisted numbers
+    const qaWhitelistOnly = process.env.QA_WHITELIST_ONLY === "true";
+    if (qaWhitelistOnly && !isWhitelisted(chatId)) {
+      console.log(`ℹ️ Mensaje ignorado (no está en whitelist QA): ${chatId}`);
+      return false;
+    }
+
     if (isHumanTaking(chatId)) {
       console.log(`ℹ️ Mensaje ignorado (humano atendiendo): ${chatId}`);
       return false;
@@ -176,20 +189,38 @@ export async function handleIncomingMessage(msg: WaMessage): Promise<boolean> {
 
     const { history, summary } = await memoryManager.formatForRAG(chatId);
 
-    const ragEngine = await getRAGEngine();
-    const response = await ragEngine.invoke({
-      question: text,
+    // Invoke RAG with adaptive retrieval and token tracking
+    const adaptiveRetriever = AdaptiveRetriever.getRetriever(text, false);
+    const { response, tokenUsage, cached } = await invokeRAGWithTokens(
+      text,
       history,
       summary,
-    });
+      adaptiveRetriever,
+    );
 
     await memoryManager.addMessage(chatId, "assistant", response);
+
+    // Save token usage for cost tracking (skip if cached)
+    if (!cached) {
+      saveTokenUsage(
+        chatId,
+        tokenUsage.model,
+        tokenUsage.inputTokens,
+        tokenUsage.outputTokens,
+      );
+    }
 
     const client = getClient();
     await client.sendText(chatId, response);
 
     console.log(`💬 ${chatId}: ${text}`);
-    console.log(`🤖 Respuesta enviada`);
+    if (cached) {
+      console.log(`✨ Respuesta desde caché (0 tokens gastados)`);
+    } else {
+      console.log(
+        `🤖 Respuesta enviada | Tokens: ${tokenUsage.totalTokens} (input: ${tokenUsage.inputTokens}, output: ${tokenUsage.outputTokens})`,
+      );
+    }
 
     return true;
   } catch (error) {
