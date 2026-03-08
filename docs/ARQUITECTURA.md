@@ -58,7 +58,7 @@ sequenceDiagram
     participant B as BaileysClient
     participant A as Auth (archivos)
 
-    U->>B: bun run bot
+    U->>B: yarn bot
     B->>A: useMultiFileAuthState()
     
     alt Existe sesión guardada
@@ -318,7 +318,7 @@ ACTOR: Administrador
 PRECONDICIONES: Ninguna
 
 FLUJO:
-1. Administrador ejecuta: bun run bot
+1. Administrador ejecuta: yarn bot
 2. Sistema verifica si existe sesión guardada
 3. NO existe → Sistema muestra QR en terminal
 4. Administrador abre WhatsApp → Escanea QR
@@ -406,7 +406,7 @@ ACTOR: Administrador
 PRECONDICIONES: Acceso a terminal del servidor
 
 FLUJO:
-1. Administrador ejecuta: bun run admin add +54911XXXXXXXX
+1. Administrador ejecuta: yarn admin add +54911XXXXXXXX
 2. CLI valida número
 3. SQLite: INSERT INTO blacklist
 4. CLI muestra: "✅ Número agregado a blacklist"
@@ -476,14 +476,14 @@ sequenceDiagram
 
 | Script | Descripción | Ejemplo |
 |--------|-------------|---------|
-| `bun run bot` | Iniciar el bot de WhatsApp | - |
-| `bun run admin list` | Ver blacklist | - |
-| `bun run admin add <tel>` | Bloquear número | `bun run admin add +5491155555555` |
-| `bun run admin remove <tel>` | Desbloquear número | `bun run admin remove +5491155555555` |
-| `bun run admin stats` | Ver estadísticas | - |
-| `bun run ingest pdf <path>` | Ingestar PDF | `bun run ingest pdf ./productos.pdf` |
-| `bun run ingest text <path>` | Ingestar texto | `bun run ingest text ./info.txt` |
-| `bun test` | Ejecutar tests | - |
+| `yarn bot` | Iniciar el bot de WhatsApp | - |
+| `yarn admin list` | Ver blacklist | - |
+| `yarn admin add <tel>` | Bloquear número | `yarn admin add +5491155555555` |
+| `yarn admin remove <tel>` | Desbloquear número | `yarn admin remove +5491155555555` |
+| `yarn admin stats` | Ver estadísticas | - |
+| `yarn ingest pdf <path>` | Ingestar PDF | `yarn ingest pdf ./productos.pdf` |
+| `yarn ingest text <path>` | Ingestar texto | `yarn ingest text ./info.txt` |
+| `yarn test` | Ejecutar tests | - |
 
 ---
 

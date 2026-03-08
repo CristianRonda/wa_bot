@@ -14,7 +14,7 @@ Bot inteligente de WhatsApp para JR Muebles, potenciado por IA (RAG) para respon
 
 ## 🛠️ Tecnologías
 
-- **Runtime:** [Bun](https://bun.sh/) v1.1+
+- **Runtime:** Node.js 18+ con Yarn
 - **WhatsApp:** [@whiskeysockets/baileys](https://github.com/WhiskeySockets/Baileys) v7.0 + qrcode-terminal
 - **IA/LLM:** [LangChain](https://js.langchain.com/) + Google Gemini / Groq
 - **Base de Datos:** SQLite (better-sqlite3)
@@ -25,8 +25,7 @@ Bot inteligente de WhatsApp para JR Muebles, potenciado por IA (RAG) para respon
 
 ### Prerrequisitos
 
-- Bun 1.1 o superior
-- Node.js 18+ (para dependencias)
+- Node.js 18+ y Yarn
 - Cuenta de WhatsApp (para escanear QR)
 
 ### Pasos
@@ -41,7 +40,7 @@ cd wa_muebles
 1. **Instalar dependencias**
 
 ```bash
-bun install
+yarn install
 ```
 
 1. **Configurar variables de entorno**
@@ -58,17 +57,23 @@ GROQ_API_KEY=tu_api_key_aquí
 1. **Ejecutar migraciones de base de datos**
 
 ```bash
-bun run migrate
+yarn run migrate
 ```
 
 1. **Ingerir documentos (base de conocimiento)**
 
 ```bash
-# Para archivos PDF
-bun run ingest pdf ./docs/catalogo_muebles.pdf
+# Para un archivo PDF individual
+yarn run ingest pdf ./docs/catalogo_muebles.pdf
 
-# Para archivos de texto
-bun run ingest text ./docs/productos.txt
+# Para un archivo de texto individual
+yarn run ingest text ./docs/productos.txt
+
+# Para todos los PDFs en un directorio
+yarn run ingest pdf --directory ./docs
+
+# Para todos los archivos de texto en un directorio (.txt, .md)
+yarn run ingest text --dir ./assets/texts
 ```
 
 ## 🚀 Uso
@@ -78,7 +83,7 @@ bun run ingest text ./docs/productos.txt
 #### Opción 1: Con Código QR (recomendado para primera vez)
 
 ```bash
-bun run bot
+yarn run bot
 ```
 
 Al ejecutar por primera vez, aparecerá un código QR en la terminal. Escanéalo con WhatsApp:
@@ -94,10 +99,10 @@ Si el QR no funciona, puedes usar un código de 8 dígitos:
 
 ```bash
 # Establece tu número de teléfono (sin espacios ni guiones)
-export PHONE_NUMBER="593987868889"  # Ejemplo: 54 9 11 5555-5555
+export PHONE_NUMBER="593982737281"  # Ejemplo: 54 9 11 5555-5555
 
 # Inicia con pairing code
-bun run bot
+yarn run bot
 ```
 
 El bot mostrará un código de 8 dígitos. Ingrésalo en WhatsApp:
@@ -115,7 +120,7 @@ El bot quedará conectado y empezará a responder mensajes automáticamente.
 Para ver logs detallados de conexión (útil para troubleshooting):
 
 ```bash
-DEBUG=true bun run bot
+DEBUG=true yarn run bot
 ```
 
 ### Panel de Administración
@@ -125,7 +130,7 @@ El CLI de administración permite gestionar el bot sin necesidad de interfaz gr�
 #### Ver estadísticas
 
 ```bash
-bun run admin stats
+yarn run admin stats
 ```
 
 Muestra:
@@ -139,14 +144,72 @@ Muestra:
 
 ```bash
 # Ver lista de números bloqueados
-bun run admin list
+yarn run admin list
 
-# Agregar número a blacklist
-bun run admin add +5491155555555
+# Agregar número a blacklist (con nombre y razón opcionales)
+# Nota: Los números se guardan SIN el símbolo '+' (formato WhatsApp)
+yarn run admin add 593987868889
+yarn run admin add 593987868889 "Juan Perez" "Spam"
+
+# También acepta números con '+', se normaliza automáticamente
+yarn run admin add +593987868889 "Juan Perez" "Spam"
 
 # Eliminar número de blacklist
-bun run admin remove +5491155555555
+yarn run admin remove 593987868889
+
+# Importar múltiples contactos desde CSV
+yarn run admin import-blacklist contactos.csv
+
+# Exportar blacklist a CSV
+yarn run admin export-blacklist backup-blacklist.csv
 ```
+
+**Formato del CSV para blacklist:**
+
+```csv
+phone,name,reason
+593987868889,Juan Perez,Spam
+593123456789,Maria Lopez,Acoso
+```
+
+> 💡 **Nota:** Los números se normalizan automáticamente (sin `+` ni `@s.whatsapp.net`) para coincidir con el formato de WhatsApp.
+
+#### Gestión de Whitelist (Testing QA)
+
+La whitelist permite agregar números que siempre podrán usar el bot, útil para testing:
+
+```bash
+# Ver lista de números en whitelist
+yarn run admin whitelist-list
+
+# Agregar número a whitelist
+# Nota: Los números se guardan SIN el símbolo '+' (formato WhatsApp)
+yarn run admin whitelist-add 593987868889 "QA Tester"
+
+# También acepta números con '+', se normaliza automáticamente
+yarn run admin whitelist-add +593987868889 "QA Tester"
+
+# Eliminar número de whitelist
+yarn run admin whitelist-remove 593987868889
+
+# Importar múltiples testers desde CSV
+yarn run admin import-whitelist qa-testers.csv
+
+# Exportar whitelist a CSV
+yarn run admin export-whitelist backup-whitelist.csv
+```
+
+**Formato del CSV para whitelist:**
+
+```csv
+phone,name
+593987868889,QA Tester 1
+593123456789,QA Tester 2
+```
+
+> 💡 **Nota:** Los números se normalizan automáticamente (sin `+` ni `@s.whatsapp.net`) para coincidir con el formato de WhatsApp.
+
+💡 **Nota:** Activa el modo QA con `QA_WHITELIST_ONLY=true` en `.env` para que solo los números en whitelist puedan usar el bot.
 
 #### Gestión de Atención Humana
 
@@ -154,10 +217,10 @@ Cuando un cliente necesita atención personalizada:
 
 ```bash
 # Activar atención humana (la IA deja de responder)
-bun run admin human +5491155555555
+yarn run admin human +5491155555555
 
 # Liberar cliente (la IA retoma la atención)
-bun run admin release +5491155555555
+yarn run admin release +5491155555555
 ```
 
 💡 **Nota:** La atención humana se libera automáticamente después de 4 días si no se hace manualmente.
@@ -165,7 +228,7 @@ bun run admin release +5491155555555
 #### Ver todos los comandos
 
 ```bash
-bun run admin help
+yarn run admin help
 ```
 
 ### Comandos del Usuario (WhatsApp)
@@ -210,52 +273,91 @@ wa_muebles/
 Ejecutar todas las pruebas:
 
 ```bash
-bun test
+yarn test
 ```
 
 Ejecutar pruebas específicas:
 
 ```bash
 # Pruebas del message handler
-bun test src/whatsapp/__tests__/message-handler.test.ts
+yarn test src/whatsapp/__tests__/message-handler.test.ts
 
 # Pruebas del cliente de Baileys
-bun test src/whatsapp/__tests__/baileys-client.test.ts
+yarn test src/whatsapp/__tests__/baileys-client.test.ts
 ```
 
 Ver cobertura:
 
 ```bash
-bun test --coverage
+yarn test --coverage
 ```
 
 ## 🔧 Desarrollo
+
+### Debugging en VSCode
+
+El proyecto incluye configuraciones de debug para VSCode en `.vscode/launch.json`. Puedes debuggear fácilmente:
+
+**Configuraciones disponibles:**
+
+- 🤖 **Debug Bot** - Inicia el bot de WhatsApp en modo debug
+- ⚙️ **Debug Admin CLI** - Debuggea comandos admin
+- 📊 **Debug Admin Stats** - Debuggea estadísticas
+- 📥 **Debug Ingest (PDF/Text)** - Debuggea ingesta de documentos
+- 🗄️ **Debug Migrate** - Debuggea migraciones
+- 🧪 **Debug Tests** - Debuggea todas las pruebas
+- 🧪 **Debug Current Test File** - Debuggea el archivo de test actual
+- 💬 **Debug Chat** - Debuggea el chat RAG
+- 🔧 **Debug Current File** - Debuggea cualquier archivo TypeScript
+
+**Cómo usar:**
+
+1. Abre VSCode
+2. Ve a la pestaña "Run and Debug" (Ctrl/Cmd + Shift + D)
+3. Selecciona la configuración deseada
+4. Presiona F5 o clic en "Start Debugging"
+
+**Breakpoints:**
+
+- Coloca breakpoints en cualquier línea haciendo clic en el margen izquierdo
+- El debugger se detendrá en esos puntos
+- Podrás inspeccionar variables, call stack, etc.
 
 ### Linting y Formato
 
 ```bash
 # Verificar formato
-bun run lint
+yarn run lint
 
 # Corregir formato automáticamente
-bun run format
+yarn run format
 
 # Verificar y aplicar correcciones
-bun run check
+yarn run check
 ```
 
 ### Scripts Disponibles
 
 | Script | Comando | Descripción |
 |--------|---------|-------------|
-| `bot` | `bun run bot` | Inicia el bot de WhatsApp |
-| `reset-session` | `bun run reset-session` | Limpia la sesión de WhatsApp (útil para error 428) |
-| `admin` | `bun run admin <cmd>` | CLI de administración |
-| `ingest` | `bun run ingest <type> <file>` | Ingesta documentos a la BD vectorial |
-| `migrate` | `bun run migrate` | Ejecuta migraciones de BD |
-| `test` | `bun test` | Ejecuta pruebas unitarias |
-| `lint` | `bun run lint` | Verifica el código con Biome |
-| `format` | `bun run format` | Formatea el código |
+| `bot` | `yarn run bot` | Inicia el bot de WhatsApp |
+| `reset-session` | `yarn run reset-session` | Limpia la sesión de WhatsApp (útil para error 428) |
+| `admin` | `yarn run admin <cmd>` | CLI de administración (stats, blacklist, whitelist, human) |
+| `ingest` | `yarn run ingest <type> <file\|--dir>` | Ingesta documentos o directorios a la BD vectorial |
+| `migrate` | `yarn run migrate` | Ejecuta migraciones de BD |
+| `test` | `yarn test` | Ejecuta pruebas unitarias |
+| `lint` | `yarn run lint` | Verifica el código con Biome |
+| `format` | `yarn run format` | Formatea el código |
+
+**Comandos admin disponibles:**
+
+- `stats [--filter=period] [--export=file.csv]` - Ver estadísticas
+- `list` / `add` / `remove` - Gestión de blacklist
+- `import-blacklist` / `export-blacklist` - CSV blacklist
+- `whitelist-list` / `whitelist-add` / `whitelist-remove` - Gestión de whitelist
+- `import-whitelist` / `export-whitelist` - CSV whitelist
+- `human` / `release` - Atención humana
+- `help` - Ver todos los comandos
 
 ## 📊 Base de Datos
 
@@ -305,9 +407,10 @@ Si ves el error `Connection Terminated` con razón `428` repitiéndose:
 1. **Detén el bot completamente** (presiona `Ctrl+C`)
 
 2. **Limpia la sesión corrupta:**
+
    ```bash
    # Opción 1: Usa el comando npm
-   bun run reset-session
+   yarn run reset-session
 
    # Opción 2: Usa el script helper
    ./reset-session.sh
@@ -317,30 +420,37 @@ Si ves el error `Connection Terminated` con razón `428` repitiéndose:
    ```
 
 3. **Reinicia el bot con Pairing Code (más confiable):**
+
    ```bash
    export PHONE_NUMBER="5491155555555"
-   bun run bot
+   yarn run bot
    ```
+
    El bot generará un código de 8 dígitos que puedes ingresar en WhatsApp.
 
 4. **Alternativa: Reinicia con QR:**
+
    ```bash
-   bun run bot
+   yarn run bot
    ```
+
    Escanea el QR que aparecerá en la terminal.
 
 **¿Por qué pasa esto?**
+
 - El error 428 significa que WhatsApp requiere un nuevo emparejamiento
 - Esto ocurre cuando la sesión expiró, se corrompió, o es la primera vez
 - La sesión debe eliminarse **antes** de reiniciar el bot
 
 **Nuevas mejoras implementadas:**
+
 - ✅ El bot ahora tiene health checks automáticos cada 30 segundos
 - ✅ Soporte para pairing code como alternativa al QR
 - ✅ Mejor manejo de desconexiones con reintentos inteligentes
 - ✅ Modo debug disponible con `DEBUG=true`
 
 **Notas:**
+
 - Los warnings sobre `ws.WebSocket` son normales y no afectan el funcionamiento
 - Si el QR no aparece después de limpiar, prueba con pairing code
 - El pairing code es generalmente más confiable que el QR
@@ -362,19 +472,19 @@ Si ves el error `Connection Terminated` con razón `428` repitiéndose:
 
 - Cierra todas las instancias del bot
 - Si persiste, elimina los archivos `.db-shm` y `.db-wal`
-- Ejecuta las migraciones nuevamente: `bun run migrate`
+- Ejecuta las migraciones nuevamente: `yarn run migrate`
 
 ### El bot responde a números bloqueados
 
-- Verifica que el número esté en la blacklist: `bun run admin list`
-- Agrega el número manualmente: `bun run admin add <numero>`
+- Verifica que el número esté en la blacklist: `yarn run admin list`
+- Agrega el número manualmente: `yarn run admin add <numero>`
 - Reinicia el bot para que los cambios surtan efecto
 
 ### No aparece el código QR
 
 - Asegúrate de que la terminal soporte caracteres Unicode
 - Prueba con otra terminal (iTerm2, Terminal.app, etc.)
-- Verifica que el paquete `qrcode-terminal` esté instalado: `bun install`
+- Verifica que el paquete `qrcode-terminal` esté instalado: `yarn install`
 
 ---
 
