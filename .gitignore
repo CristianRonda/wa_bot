@@ -2,6 +2,10 @@ node_modules
 .env
 */assets/pdf
 .lancedb
+auth_info/
+*.db
+*.db-shm
+*.db-wal
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
