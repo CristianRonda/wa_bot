@@ -1,17 +1,26 @@
 import type { Document } from "@langchain/core/documents";
 import { StringOutputParser } from "@langchain/core/output_parsers";
+import { PromptTemplate } from "@langchain/core/prompts"; // Importar PromptTemplate
 import type { BaseRetriever } from "@langchain/core/retrievers";
 import { RunnableSequence } from "@langchain/core/runnables";
-import { model, prompt } from "./config-ai";
-import { LanceDBRetriever } from "./retriever";
+import { ConsoleCallbackHandler } from "@langchain/core/tracers/console"; // Importar ConsoleCallbackHandler
+
+import { model, prompt, summarizationModel } from "./config-ai";
 import { CacheService } from "./database/cache.service";
 import { logWithTime } from "./logger";
+import { LanceDBRetriever } from "./retriever";
 
 export interface TokenUsageInfo {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
   model: string;
+}
+
+// Interfaz para la respuesta del modelo de LangChain para tipado más estricto
+interface LangChainModelResponse {
+  content: string | (any)[];
+  response_metadata?: any;
 }
 
 /**
@@ -29,7 +38,22 @@ const formatDocuments = (docs: Document[]) => {
     .join("\n\n");
 };
 
-import { ConsoleCallbackHandler } from "@langchain/core/tracers/console";
+// Prompt para resumir el contexto RAG
+const contextSummarizationPromptTemplate = `
+Basado en la siguiente PREGUNTA del usuario y los DOCUMENTOS DE CONTEXTO proporcionados,
+crea un resumen muy conciso (máximo 2-3 oraciones) de la información más relevante de los DOCUMENTOS DE CONTEXTO
+que pueda ayudar a responder la PREGUNTA. Si los documentos no son relevantes, indica que no hay información útil.
+
+PREGUNTA: {question}
+
+DOCUMENTOS DE CONTEXTO:
+{context}
+
+RESUMEN CONCISO DEL CONTEXTO:
+`;
+const contextSummarizationPrompt = PromptTemplate.fromTemplate(
+  contextSummarizationPromptTemplate,
+);
 
 /**
  * Motor RAG basado en LCEL.
@@ -49,13 +73,45 @@ export async function getRAGEngine(
         summary: string;
       }) => {
         const docs = await retriever.invoke(input.question);
-        return formatDocuments(docs);
+        const rawContext = formatDocuments(docs);
+
+        let summarizedContext = rawContext; // Default a raw si no hay resumen o falla
+
+        if (rawContext.length > 0) {
+          const summaryChain = RunnableSequence.from([
+            {
+              question: (i: { question: string; context: string }) =>
+                i.question,
+              context: (i: { question: string; context: string }) => i.context,
+            },
+            contextSummarizationPrompt,
+            summarizationModel, // Usar el modelo más pequeño
+            new StringOutputParser(),
+          ]);
+
+          const summaryResponse = await summaryChain.invoke({
+            question: input.question,
+            context: rawContext,
+          });
+          summarizedContext = summaryResponse;
+        }
+        return summarizedContext;
       },
-      question: (input: { question: string }) => input.question,
-      history: (input: { history: string }) =>
-        input.history || "No hay historial previo.",
-      summary: (input: { summary: string }) =>
-        input.summary || "No hay resumen previo.",
+      question: (input: {
+        question: string;
+        history: string;
+        summary: string;
+      }) => input.question,
+      history: (input: {
+        question: string;
+        history: string;
+        summary: string;
+      }) => input.history || "No hay historial previo.",
+      summary: (input: {
+        question: string;
+        history: string;
+        summary: string;
+      }) => input.summary || "No hay resumen previo.",
     },
     prompt,
     model,
@@ -82,7 +138,7 @@ export async function generateSummary(history: string, currentSummary: string) {
   Mantén el resumen conciso (máximo 3 párrafos) y destaca nombres, fechas y temas clave.
 
   RESUMEN ACTUAL:
-  ${currentSummary || "No hay resumen previo."}
+  ${currentSummary || "No hay resumen previo."} 
 
   NUEVO HISTORIAL:
   ${history}
@@ -97,7 +153,10 @@ export async function generateSummary(history: string, currentSummary: string) {
 /**
  * Helper function to extract token usage from LangChain response metadata
  */
-function extractTokenUsage(response: any, modelName: string): TokenUsageInfo {
+function extractTokenUsage(
+  response: LangChainModelResponse, // Usar la interfaz definida
+  modelName: string,
+): TokenUsageInfo {
   // Try to extract from response_metadata (Groq/OpenAI format)
   const metadata = response?.response_metadata;
   const usage = metadata?.usage || metadata?.token_usage;
@@ -151,17 +210,45 @@ export async function invokeRAGWithTokens(
   }
 
   // 2. Si no hay caché, ejecutar RAG normal
-  const ragChain = await getRAGEngine(customRetriever);
+  // const ragChain = await getRAGEngine(customRetriever); // Eliminada: variable no utilizada
 
   // Invoke the chain - note: we need to invoke the chain step by step
   // to capture the model response with metadata
   const retriever = customRetriever || new LanceDBRetriever({ k: 5 });
   const docs = await retriever.invoke(question);
-  const context = formatDocuments(docs);
+  const rawContext = formatDocuments(docs); // Renombrado a rawContext
+
+  let summarizedContext = rawContext; // Por defecto, usar el contexto crudo
+
+  if (rawContext.length > 0) {
+    const summaryChain = RunnableSequence.from([
+      {
+        question: (input: { question: string; context: string }) =>
+          input.question,
+        context: (input: { question: string; context: string }) =>
+          input.context,
+      },
+      contextSummarizationPrompt,
+      summarizationModel, // Usar el modelo más pequeño para resumir el contexto
+      new StringOutputParser(),
+    ]);
+
+    try {
+      const summaryResponse = await summaryChain.invoke({
+        question,
+        context: rawContext,
+      });
+      summarizedContext = summaryResponse;
+    } catch (error) {
+      console.error("❌ Error al resumir el contexto RAG:", error);
+      // En caso de error, se usa el contexto crudo
+      summarizedContext = rawContext;
+    }
+  }
 
   // Format the prompt
   const formattedPrompt = await prompt.format({
-    context,
+    context: summarizedContext, // Usar el contexto resumido aquí
     question,
     history: history || "No hay historial previo.",
     summary: summary || "No hay resumen previo.",
@@ -196,7 +283,7 @@ export async function generateSummaryWithTokens(
   Mantén el resumen conciso (máximo 3 párrafos) y destaca nombres, fechas y temas clave.
 
   RESUMEN ACTUAL:
-  ${currentSummary || "No hay resumen previo."}
+  ${currentSummary || "No hay resumen previo."} 
 
   NUEVO HISTORIAL:
   ${history}

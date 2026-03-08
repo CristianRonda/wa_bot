@@ -1,14 +1,26 @@
+import { AdaptiveRetriever } from "../adaptive-retrieval";
 import { isBlacklisted } from "../database/blacklist.service";
 import { getDb } from "../database/db";
 import { getMemoryManager } from "../database/memory-manager";
 import { saveTokenUsage } from "../database/token.service";
 import { isWhitelisted } from "../database/whitelist.service";
 import { invokeRAGWithTokens } from "../rag-engine";
+import { classifyIntention, PREDEFINED_RESPONSES } from "../router";
 import { getClient, type WaMessage } from "./baileys-client";
-import { AdaptiveRetriever } from "../adaptive-retrieval";
 
 const BOT_NAME = "JR Muebles";
 const HUMAN_TAKE_DAYS = 4;
+
+// --- Estrategia de Agrupación de Mensajes ---
+interface UserBuffer {
+  messages: string[];
+  timer: NodeJS.Timeout;
+}
+const userBuffers = new Map<string, UserBuffer>();
+const GROUPING_TIMEOUT_MS =
+  Number(process.env.MESSAGE_GROUPING_TIMEOUT_MS) || 8000;
+const SEND_IMMEDIATE_FEEDBACK = process.env.SEND_IMMEDIATE_FEEDBACK === "true";
+// --- Fin de la Estrategia ---
 
 const HELP_TEXT = `👋 *${BOT_NAME} - Asistente Virtual*
 
@@ -111,6 +123,11 @@ export async function handleCommand(
     const db = getDb();
     db.prepare("DELETE FROM chat_messages WHERE chat_id = ?").run(chatId);
     db.prepare("DELETE FROM user_contexts WHERE chat_id = ?").run(chatId);
+    // Limpiar también el buffer de mensajes agrupados si existe
+    if (userBuffers.has(chatId)) {
+      clearTimeout(userBuffers.get(chatId)?.timer);
+      userBuffers.delete(chatId);
+    }
     return "✅ He limpiado tu historial. ¡Empezamos de nuevo! ¿En qué puedo ayudarte?";
   }
 
@@ -120,6 +137,107 @@ export async function handleCommand(
   }
 
   return null;
+}
+
+async function processGroupedMessages(chatId: string) {
+  const buffer = userBuffers.get(chatId);
+  if (!buffer) return;
+
+  const concatenatedText = buffer.messages.join("\n\n");
+  // Limpiar el buffer para este usuario
+  userBuffers.delete(chatId);
+
+  try {
+    console.log(
+      `⏳ Procesando texto agrupado para ${chatId}: "${concatenatedText}"`,
+    );
+
+    // 1. CLASIFICAR LA INTENCIÓN del usuario
+    const intention = await classifyIntention(concatenatedText);
+    console.log(
+      `🔀 Intención clasificada: ${intention.category} (confianza: ${intention.confidence}%)`,
+    );
+
+    const client = getClient();
+    const memoryManager = getMemoryManager();
+
+    // 2. ENRUTAMIENTO según la intención
+    const predefinedResponse = PREDEFINED_RESPONSES[intention.category];
+
+    if (
+      predefinedResponse &&
+      intention.category !== "pregunta_producto" &&
+      intention.category !== "otro"
+    ) {
+      // Categorías con respuesta predefinida (0 tokens gastados)
+      await memoryManager.addMessage(chatId, "user", concatenatedText);
+      await memoryManager.addMessage(chatId, "assistant", predefinedResponse);
+
+      await client.sendText(chatId, predefinedResponse);
+
+      console.log(`💬 ${chatId}: ${concatenatedText}`);
+      console.log(
+        `✨ Respuesta predefinida (${intention.category}) - 0 tokens gastados`,
+      );
+
+      // Casos especiales: transferir a humano para quejas
+      if (intention.category === "queja") {
+        setHumanTaking(chatId, true);
+      }
+
+      return;
+    }
+
+    // 3. ENRUTAMIENTO A RAG para preguntas de productos y otros
+    await memoryManager.addMessage(chatId, "user", concatenatedText);
+
+    const { history, summary } = await memoryManager.formatForRAG(chatId);
+
+    // Invoke RAG with adaptive retrieval and token tracking
+    const adaptiveRetriever = AdaptiveRetriever.getRetriever(
+      concatenatedText,
+      false,
+    );
+    const { response, tokenUsage, cached } = await invokeRAGWithTokens(
+      concatenatedText,
+      history,
+      summary,
+      adaptiveRetriever,
+    );
+
+    await memoryManager.addMessage(chatId, "assistant", response);
+
+    // Save token usage for cost tracking (skip if cached)
+    if (!cached) {
+      saveTokenUsage(
+        chatId,
+        tokenUsage.model,
+        tokenUsage.inputTokens,
+        tokenUsage.outputTokens,
+      );
+    }
+
+    await client.sendText(chatId, response);
+
+    console.log(`💬 ${chatId}: ${concatenatedText}`);
+    if (cached) {
+      console.log(
+        `✨ Respuesta desde caché (0 tokens gastados) - Intención: ${intention.category}`,
+      );
+    } else {
+      console.log(
+        `🤖 Respuesta enviada (${intention.category}) | Tokens: ${tokenUsage.totalTokens} (input: ${tokenUsage.inputTokens}, output: ${tokenUsage.outputTokens})`,
+      );
+    }
+  } catch (error) {
+    console.error(
+      `❌ Error procesando mensaje agrupado para ${chatId}:`,
+      error,
+    );
+    // Opcional: enviar un mensaje de error al usuario.
+    // const client = getClient();
+    // await client.sendText(chatId, "Lo siento, ocurrió un error al procesar tu solicitud.");
+  }
 }
 
 export async function handleIncomingMessage(msg: WaMessage): Promise<boolean> {
@@ -155,6 +273,7 @@ export async function handleIncomingMessage(msg: WaMessage): Promise<boolean> {
 
     const text = getText(message);
 
+    // --- Lógica de Manejo de Mensajes No Textuales y Comandos (sin agrupación) ---
     if (!text) {
       const isImage = isImageMessage(msg);
       const isAudio = isAudioMessage(msg);
@@ -182,44 +301,42 @@ export async function handleIncomingMessage(msg: WaMessage): Promise<boolean> {
         await client.sendText(chatId, commandResponse);
         return true;
       }
+      // Si el comando no es válido, no hacemos nada.
+      return false;
     }
+    // --- Fin de la Lógica de Manejo Inmediato ---
 
-    const memoryManager = getMemoryManager();
-    await memoryManager.addMessage(chatId, "user", text);
+    // --- Nueva Lógica de Agrupación de Mensajes ---
+    const existingBuffer = userBuffers.get(chatId);
 
-    const { history, summary } = await memoryManager.formatForRAG(chatId);
-
-    // Invoke RAG with adaptive retrieval and token tracking
-    const adaptiveRetriever = AdaptiveRetriever.getRetriever(text, false);
-    const { response, tokenUsage, cached } = await invokeRAGWithTokens(
-      text,
-      history,
-      summary,
-      adaptiveRetriever,
-    );
-
-    await memoryManager.addMessage(chatId, "assistant", response);
-
-    // Save token usage for cost tracking (skip if cached)
-    if (!cached) {
-      saveTokenUsage(
-        chatId,
-        tokenUsage.model,
-        tokenUsage.inputTokens,
-        tokenUsage.outputTokens,
-      );
-    }
-
-    const client = getClient();
-    await client.sendText(chatId, response);
-
-    console.log(`💬 ${chatId}: ${text}`);
-    if (cached) {
-      console.log(`✨ Respuesta desde caché (0 tokens gastados)`);
+    if (existingBuffer) {
+      // Si ya hay un buffer, reiniciamos el temporizador y añadimos el mensaje
+      clearTimeout(existingBuffer.timer);
+      existingBuffer.messages.push(text);
+      existingBuffer.timer = setTimeout(() => {
+        processGroupedMessages(chatId);
+      }, GROUPING_TIMEOUT_MS);
+      userBuffers.set(chatId, existingBuffer);
     } else {
-      console.log(
-        `🤖 Respuesta enviada | Tokens: ${tokenUsage.totalTokens} (input: ${tokenUsage.inputTokens}, output: ${tokenUsage.outputTokens})`,
-      );
+      // Si no hay buffer, es el primer mensaje de una posible secuencia
+      if (SEND_IMMEDIATE_FEEDBACK) {
+        const client = getClient();
+        // 1. Enviar feedback inmediato
+        await client.sendText(
+          chatId,
+          "¡Hola! Te leo. Tómate tu tiempo para escribir, procesaré tu consulta cuando hagas una pausa.",
+        );
+      }
+
+      // 2. Crear un nuevo buffer y temporizador
+      const newTimer = setTimeout(() => {
+        processGroupedMessages(chatId);
+      }, GROUPING_TIMEOUT_MS);
+
+      userBuffers.set(chatId, {
+        messages: [text],
+        timer: newTimer,
+      });
     }
 
     return true;
