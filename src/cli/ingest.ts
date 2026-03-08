@@ -10,24 +10,102 @@ const DB_PATH = "./.lancedb";
 
 async function doIngest() {
   const args = process.argv.slice(2);
-  const source = args[0];
-  const filePath = args[1];
 
-  if (!source || !filePath) {
+  // Parse arguments
+  let source: string | null = null;
+  let filePath: string | null = null;
+  let directory: string | null = null;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith("--directory=") || arg.startsWith("--dir=")) {
+      directory = arg.split("=")[1];
+    } else if (arg === "--directory" || arg === "--dir") {
+      directory = args[++i];
+    } else if (!source && (arg === "pdf" || arg === "text")) {
+      source = arg;
+    } else if (!filePath && source && !directory) {
+      filePath = arg;
+    }
+  }
+
+  // Show help if no arguments
+  if (!source && !directory) {
     console.log(`
 Usage: yarn ingest <source> <path>
+   or: yarn ingest <source> --directory <directory>
 
 Sources:
-  pdf <path>   - Ingest a PDF file
-  text <path>  - Ingest a text file
+  pdf <path>              - Ingest a PDF file
+  text <path>             - Ingest a text file
+  pdf --directory <dir>   - Ingest all PDF files in a directory
+  text --directory <dir>  - Ingest all text files in a directory
 
-Example:
+Examples:
   yarn ingest pdf ./assets/muebles.pdf
   yarn ingest text ./assets/productos.txt
+  yarn ingest pdf --directory ./docs
+  yarn ingest text --dir ./assets/texts
 `);
     process.exit(1);
   }
 
+  // Process directory or single file
+  if (directory) {
+    await ingestDirectory(source!, directory);
+  } else if (filePath) {
+    await ingestFile(source!, filePath);
+  } else {
+    console.error("❌ Debes especificar un archivo o directorio");
+    process.exit(1);
+  }
+}
+
+async function ingestDirectory(source: string, directory: string) {
+  const { readdirSync, statSync } = await import("node:fs");
+  const { join, extname } = await import("node:path");
+
+  console.log(`\n🚀 Scanning directory: ${directory}\n`);
+
+  let files: string[];
+  try {
+    files = readdirSync(directory);
+  } catch (error) {
+    console.error(`❌ Error reading directory: ${error}`);
+    process.exit(1);
+  }
+
+  // Filter files by type
+  const validExtensions = source === "pdf" ? [".pdf"] : [".txt", ".md"];
+  const targetFiles = files
+    .filter((file) => {
+      const ext = extname(file).toLowerCase();
+      return validExtensions.includes(ext);
+    })
+    .map((file) => join(directory, file));
+
+  if (targetFiles.length === 0) {
+    console.log(`ℹ️ No ${source} files found in ${directory}`);
+    return;
+  }
+
+  console.log(`📁 Found ${targetFiles.length} ${source} file(s):\n`);
+  for (const file of targetFiles) {
+    console.log(`  - ${file}`);
+  }
+  console.log("");
+
+  // Process each file
+  for (const file of targetFiles) {
+    await ingestFile(source, file);
+  }
+
+  console.log(
+    `\n✅ Directory ingestion completed! Processed ${targetFiles.length} files.\n`,
+  );
+}
+
+async function ingestFile(source: string, filePath: string) {
   console.log(`\n🚀 Starting ingestion: ${source} -> ${filePath}\n`);
 
   let docs: Document[];
@@ -78,7 +156,7 @@ Example:
     await db.createTable(TABLE_NAME, data);
   }
 
-  logWithTime("✅ Ingestion completed successfully!", "INGEST");
+  logWithTime(`✅ Ingestion completed: ${filePath}`, "INGEST");
 }
 
 doIngest().catch((err) => {
