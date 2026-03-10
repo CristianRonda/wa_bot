@@ -7,6 +7,8 @@ export type IntentionCategory =
   | "saludo"
   | "pregunta_producto"
   | "consulta_envio"
+  | "consulta_pago"
+  | "duda_seguridad"
   | "queja"
   | "otro";
 
@@ -18,21 +20,38 @@ export interface IntentionResult {
 
 const intentionPrompt = PromptTemplate.fromTemplate(`
 Clasifica la siguiente consulta del usuario en UNA de estas categorías exactas:
-- saludo: Saludos iniciales, presentaciones, preguntas de cortesía sin contenido
-- pregunta_producto: Preguntas sobre productos, características, precios, materiales, colores
-- consulta_envio: Preguntas sobre envío, entrega, horarios, ubicación, formas de pago
-- queja: Quejas, reclamos, problemas, insatisfacción con el servicio
-- otro: Cualquier otra cosa que no encaje en las categorías anteriores
 
-IMPORTANTE: Responde SOLO en formato JSON válido, sin texto adicional.
+DEFINICIONES:
+- **saludo**: Solo saludos, presentaciones, cortesía. Sin productos/envío/problemas.
+  Ej: "Hola", "Buenos días"
 
-Ejemplo de respuesta:
-{{"category": "pregunta_producto", "confidence": 95, "reasoning": "El usuario pregunta sobre características de una silla"}}
+- **pregunta_producto**: Preguntas sobre existencia, características, tipos, precios de productos.
+  Ej: "Tienen camas?", "Precio de camas", "Materiales?"
 
-Consulta del usuario:
-"{question}"
+- **consulta_envio**: Solo envío, entrega, horarios, ubicación, sin productos específicos.
+  Ej: "¿Dónde están?", "¿Abierto domingos?", "¿Hacen envíos?"
 
-Respuesta (solo JSON):
+- **consulta_pago**: Preguntas sobre formas de pago, cargos, métodos, recargos, Payphone.
+  Ej: "¿Cómo se paga?", "¿Cuál es el cargo?", "¿Aceptan tarjeta?", "¿Efectivo?"
+
+- **duda_seguridad**: Preguntas sobre confianza, seguridad, RUC, verificación, legitimidad, reseñas.
+  Ej: "¿Es seguro?", "¿RUC?", "¿Estafa?", "¿Verificar?", "¿Reseñas?"
+
+- **queja**: Insatisfacción, reclamos, problemas sobre servicio o producto.
+  Ej: "Llegó roto", "Mala calidad"
+
+- **otro**: Lo que no cabe.
+
+REGLA: Si menciona un producto (cama, silla, etc) → pregunta_producto (prioritario).
+
+Ejemplos:
+1. "¿Cuánto cuesta la cama?" → {{"category": "pregunta_producto"}}
+2. "¿Cómo se paga?" → {{"category": "consulta_pago"}}
+3. "¿Es seguro el negocio?" → {{"category": "duda_seguridad"}}
+4. "¿Dónde están?" → {{"category": "consulta_envio"}}
+
+Consulta: "{question}"
+Respuesta (JSON):
 `);
 
 const intentionChain = RunnableSequence.from([
@@ -50,10 +69,56 @@ const intentionChain = RunnableSequence.from([
  */
 export async function classifyIntention(
   userMessage: string,
+  conversationHistory?: string,
 ): Promise<IntentionResult> {
   try {
+    // Si el mensaje es muy corto y tiene palabras clave de materiales/respuestas,
+    // es claramente una continuación de pregunta_producto
+    const materialKeywords = [
+      "seike",
+      "laurel",
+      "mdf",
+      "blanco",
+      "negro",
+      "cafe",
+      "roble",
+    ];
+    const responseKeywords = [
+      "sí",
+      "si",
+      "no",
+      "nope",
+      "ok",
+      "okey",
+      "vale",
+      "aja",
+      "ajá",
+      "claro",
+      "perfecto",
+    ];
+    const allKeywords = [...materialKeywords, ...responseKeywords];
+
+    if (userMessage.length < 50) {
+      const hasKeyword = allKeywords.some((kw) =>
+        userMessage.toLowerCase().includes(kw),
+      );
+      if (hasKeyword) {
+        return {
+          category: "pregunta_producto",
+          confidence: 95,
+          reasoning:
+            "Respuesta corta con palabra clave de producto/confirmación",
+        };
+      }
+    }
+
+    // Para mensajes normales, usar el modelo con contexto si está disponible
+    const contextNote = conversationHistory
+      ? `\n\nCONTEXTO DE CONVERSACIÓN ANTERIOR:\n${conversationHistory}\n\nAnaliza considerando el contexto previo.`
+      : "";
+
     const response = await intentionChain.invoke({
-      question: userMessage,
+      question: userMessage + contextNote,
     });
 
     // Parse JSON response
@@ -103,40 +168,68 @@ export async function classifyIntention(
 
 // Respuestas predefinidas para categorías que no requieren RAG
 export const PREDEFINED_RESPONSES: Record<IntentionCategory, string | null> = {
-  saludo: `👋 ¡Hola! Soy el asistente de *JR Muebles*.
+  saludo: `Buen día. Soy el asistente de JR Muebles.
 
-Estoy aquí para ayudarte a encontrar el mueble perfecto. Puedo ayudarte con:
-• 💺 Información de productos y precios
-• 🎨 Recomendaciones según tus necesidades
-• 📍 Ubicación, horarios y formas de pago
-• 📦 Información sobre envío
+Estoy aquí para ayudarle a encontrar el mueble que necesita. Puedo asesorarle sobre:
+• Información de productos y precios
+• Recomendaciones según sus necesidades
+• Ubicación, horarios y formas de pago
+• Información sobre envío
 
-¿Qué tipo de mueble estás buscando?`,
+¿Qué tipo de mueble está buscando?`,
 
-  consulta_envio: `📍 *Información de Entrega*
+  consulta_envio: `📍 *Información de Ubicación y Horarios*
 
 *Ubicación:*
 Sur de Quito, Rumichaca Ñan y Cusubamba
-🗺️ Google Maps: https://maps.app.goo.gl/dN7fRuacg6HVAjEj9
+Google Maps: https://maps.app.goo.gl/dN7fRuacg6HVAjEj9
 
 *Horarios:*
 Lunes a Sábado: 9:00 AM - 6:00 PM
 Domingo: 10:00 AM - 4:00 PM
 
-*Formas de Pago:*
-💳 Efectivo
-💳 Transferencia bancaria
-💳 Tarjeta de crédito/débito
+*Envíos:*
+Envío gratis en el sur de Quito. Otras zonas varía según distancia. Provincias por Tramaco con seguimiento: https://www.tramaco.com.ec/rastreo.html
 
-¿Necesitas más información sobre algún mueble específico?`,
+¿Puedo ayudarle con algún mueble en particular?`,
 
-  queja: `👤 *Transferido a atención personalizada*
+  consulta_pago: `💳 *Formas de Pago*
 
-Lamento que hayas tenido una mala experiencia. Tu consulta ha sido enviada al Maestro Jorge para que te atienda personalmente.
+Aceptamos:
+• Efectivo
+• Transferencia bancaria
+• Tarjeta de crédito/débito (Payphone)
 
-Te contactaremos pronto para resolver tu inquietud.
+*Términos:*
+50% anticipo, 50% contra entrega
 
-¡Gracias por tu paciencia!`,
+*Tarjetas de Crédito:*
+Aplicamos 8% de recargo por comisión. Más info: https://payphone.app/para-personas
+
+¿Necesita información sobre algún producto específico?`,
+
+  duda_seguridad: `✓ *Seguridad y Confianza*
+
+Somos un negocio formal registrado en el SRI:
+RUC: 0501897557001
+Verificar: https://srienlinea.sri.gob.ec/sri-en-linea/SriRucWeb/ConsultaRuc/Consultas/consultaRuc
+
+*Puede verificarnos en:*
+📍 Local físico: Sur de Quito, Rumichaca Ñan y Cusubamba
+⭐ Google Maps: Vea nuestras reseñas
+📱 TikTok: https://www.tiktok.com/@jrmueblesecuador1
+📸 Instagram: https://www.instagram.com/jr.muebles.ec/
+📘 Facebook: https://www.facebook.com/profile.php?id=100063683825648
+
+Para envíos provinciales usamos Tramaco con rastreo: https://www.tramaco.com.ec/rastreo.html
+
+¿Tiene alguna otra pregunta?`,
+
+  queja: `Lamento la situación. Su consulta ha sido enviada al Maestro Jorge para que le atienda personalmente.
+
+Nos pondremos en contacto pronto para resolver su inquietud.
+
+Agradezco su paciencia.`,
 
   pregunta_producto: null, // Requiere RAG
   otro: null, // Requiere RAG o preguntar más

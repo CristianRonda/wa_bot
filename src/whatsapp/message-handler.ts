@@ -152,16 +152,34 @@ async function processGroupedMessages(chatId: string) {
       `⏳ Procesando texto agrupado para ${chatId}: "${concatenatedText}"`,
     );
 
-    // 1. CLASIFICAR LA INTENCIÓN del usuario
-    const intention = await classifyIntention(concatenatedText);
+    // 1. CLASIFICAR LA INTENCIÓN del usuario (con contexto de conversación)
+    const memoryManager = getMemoryManager();
+    const { history } = await memoryManager.formatForRAG(chatId);
+
+    const intention = await classifyIntention(concatenatedText, history);
     console.log(
       `🔀 Intención clasificada: ${intention.category} (confianza: ${intention.confidence}%)`,
     );
 
     const client = getClient();
-    const memoryManager = getMemoryManager();
 
-    // 2. ENRUTAMIENTO según la intención
+    // 2. MANEJO ESPECIAL: Mensajes muy cortos sin contexto claro
+    if (intention.category === "otro" && concatenatedText.length < 10) {
+      const clarificationMessage =
+        "No entendí tu mensaje. ¿Podrías escribir con más detalle qué estás buscando?";
+
+      await memoryManager.addMessage(chatId, "user", concatenatedText);
+      await memoryManager.addMessage(chatId, "assistant", clarificationMessage);
+      await client.sendText(chatId, clarificationMessage);
+
+      console.log(`💬 ${chatId}: ${concatenatedText}`);
+      console.log(
+        `❓ Mensaje ambiguo, solicitando clarificación - 0 tokens gastados`,
+      );
+      return;
+    }
+
+    // 3. ENRUTAMIENTO según la intención
     const predefinedResponse = PREDEFINED_RESPONSES[intention.category];
 
     if (
@@ -188,10 +206,11 @@ async function processGroupedMessages(chatId: string) {
       return;
     }
 
-    // 3. ENRUTAMIENTO A RAG para preguntas de productos y otros
+    // 4. ENRUTAMIENTO A RAG para preguntas de productos y otros
     await memoryManager.addMessage(chatId, "user", concatenatedText);
 
-    const { history, summary } = await memoryManager.formatForRAG(chatId);
+    const { history: _history, summary } =
+      await memoryManager.formatForRAG(chatId);
 
     // Invoke RAG with adaptive retrieval and token tracking
     const adaptiveRetriever = AdaptiveRetriever.getRetriever(
@@ -200,7 +219,7 @@ async function processGroupedMessages(chatId: string) {
     );
     const { response, tokenUsage, cached } = await invokeRAGWithTokens(
       concatenatedText,
-      history,
+      _history,
       summary,
       adaptiveRetriever,
     );
@@ -226,7 +245,7 @@ async function processGroupedMessages(chatId: string) {
       );
     } else {
       console.log(
-        `🤖 Respuesta enviada (${intention.category}) | Tokens: ${tokenUsage.totalTokens} (input: ${tokenUsage.inputTokens}, output: ${tokenUsage.outputTokens})`,
+        `🤖 Respuesta enviada (${intention.category}) | Respuesta: ${response} | Context:  | Tokens: ${tokenUsage.totalTokens} (input: ${tokenUsage.inputTokens}, output: ${tokenUsage.outputTokens})`,
       );
     }
   } catch (error) {

@@ -4,12 +4,7 @@ import { type Product, products } from "./products.type";
 interface VectorReadyProduct {
   id: string;
   embeddingText: string;
-  metadata: {
-    n: string;
-    cat: string;
-    prc: string;
-    mat: string;
-  };
+  mat: string;
 }
 
 const prepareForVectoDB = (products: Product[]): VectorReadyProduct[] => {
@@ -18,8 +13,7 @@ const prepareForVectoDB = (products: Product[]): VectorReadyProduct[] => {
       Producto: ${p.name}. 
       Categoría: ${p.category}. 
       Material: ${p.material}. 
-      Descripción: ${p.description}. 
-      Características: ${p.features.join(", ")}.
+      Precio: ${p.priceRange}. 
       ${p.dimensions ? `Dimensiones: ${p.dimensions}` : ""}
     `
       .replace(/\s+/g, " ")
@@ -28,12 +22,7 @@ const prepareForVectoDB = (products: Product[]): VectorReadyProduct[] => {
     return {
       id: p.id,
       embeddingText,
-      metadata: {
-        n: p.name,
-        cat: p.category,
-        prc: p.priceRange,
-        mat: p.material,
-      },
+      mat: p.material,
     };
   });
 };

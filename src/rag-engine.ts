@@ -25,31 +25,39 @@ interface LangChainModelResponse {
 
 /**
  * Función que formatea los documentos recuperados para el prompt.
+ * CRÍTICO: Incluye el ID del producto para que el modelo pueda generar links correctos
  */
 const formatDocuments = (docs: Document[]) => {
   return docs
     .map((doc, i) => {
+      const id = doc.metadata.id ? `[ID: ${doc.metadata.id}] ` : "";
       const source = doc.metadata.source
         ? ` (Fuente: ${doc.metadata.source})`
         : "";
       const page = doc.metadata.page ? ` [Pág: ${doc.metadata.page}]` : "";
-      return `${i + 1}. ${doc.pageContent}${source}${page}`;
+      return `${i + 1}. ${id}${doc.pageContent}${source}${page}`;
     })
     .join("\n\n");
 };
 
 // Prompt para resumir el contexto RAG
 const contextSummarizationPromptTemplate = `
-Basado en la siguiente PREGUNTA del usuario y los DOCUMENTOS DE CONTEXTO proporcionados,
-crea un resumen muy conciso (máximo 2-3 oraciones) de la información más relevante de los DOCUMENTOS DE CONTEXTO
-que pueda ayudar a responder la PREGUNTA. Si los documentos no son relevantes, indica que no hay información útil.
+EXTRAE info clave. NUNCA cortes [ID: xxx] a mitad. Mantén IDs COMPLETOS.
+
+Si pregunta sobre: fotos, imágenes, galería, productos relacionados, similar, parecido
+→ Lista TODOS los [ID: xxx] completos para generar links
+
+Si pregunta sobre: especificaciones, precio, materiales, características
+→ Resumen + incluye COMPLETO el [ID: xxx] del producto
+
+REGLA: Si un [ID: xxx] está incompleto, NO lo incluyas. Mejor omitir que truncar.
 
 PREGUNTA: {question}
 
 DOCUMENTOS DE CONTEXTO:
 {context}
 
-RESUMEN CONCISO DEL CONTEXTO:
+RESUMEN (MANTÉN [ID: xxx] COMPLETOS, no los cortes):
 `;
 const contextSummarizationPrompt = PromptTemplate.fromTemplate(
   contextSummarizationPromptTemplate,
@@ -218,7 +226,21 @@ export async function invokeRAGWithTokens(
   const docs = await retriever.invoke(question);
   const rawContext = formatDocuments(docs); // Renombrado a rawContext
 
+  // Debug: Log documentos recuperados
+  console.log("\n🔍 ===== DOCUMENTOS RECUPERADOS =====");
+  docs.forEach((doc, i) => {
+    console.log(`\n[Doc ${i + 1}]`);
+    console.log(`Contenido: ${doc.pageContent.substring(0, 150)}...`);
+    console.log(`Metadata: ${JSON.stringify(doc.metadata)}`);
+  });
+  console.log("⏩ ====================================\n");
+
   let summarizedContext = rawContext; // Por defecto, usar el contexto crudo
+
+  // Debug: Log contexto raw
+  console.log("📝 ===== CONTEXTO RAW (SIN RESUMIR) =====");
+  console.log(rawContext);
+  console.log("⏩ ======================================\n");
 
   if (rawContext.length > 0) {
     const summaryChain = RunnableSequence.from([
@@ -239,6 +261,11 @@ export async function invokeRAGWithTokens(
         context: rawContext,
       });
       summarizedContext = summaryResponse;
+
+      // Debug: Log contexto resumido
+      console.log("📝 ===== CONTEXTO RESUMIDO =====");
+      console.log(summarizedContext);
+      console.log("⏩ ==============================\n");
     } catch (error) {
       console.error("❌ Error al resumir el contexto RAG:", error);
       // En caso de error, se usa el contexto crudo
@@ -253,6 +280,12 @@ export async function invokeRAGWithTokens(
     history: history || "No hay historial previo.",
     summary: summary || "No hay resumen previo.",
   });
+
+  // Debug log: Ver el contexto que se pasó
+  console.log("\n📋 ===== CONTEXTO PASADO AL MODELO =====");
+  console.log(`Pregunta: "${question}"`);
+  console.log(`Contexto (resumido): "${summarizedContext}"`);
+  console.log("⏩ =====================================\n");
 
   // Invoke model directly to get metadata
   const modelResponse = await model.invoke(formattedPrompt);

@@ -4,11 +4,11 @@ import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { logWithTime } from "./logger";
 
 export async function processText(rawText: string) {
-  // Chunking mejorado: chunks más pequeños (500-600 chars) para mejor precisión en búsquedas
-  // Reduces tokens inyectados al RAG cuando se recuperan documentos
+  // Chunking balanceado: 800 chars mantiene contexto completo sin perder precisión
+  // 150 overlap para continuidad entre chunks
   const splitter = new RecursiveCharacterTextSplitter({
-    chunkSize: 500,
-    chunkOverlap: 100,
+    chunkSize: 800,
+    chunkOverlap: 150,
   });
 
   const docs = await splitter.splitDocuments([
@@ -23,11 +23,11 @@ export async function processPDF(path: string) {
   const loader = new PDFLoader(path);
   const rawDocs = await loader.load();
 
-  // Chunking mejorado: chunks más pequeños (500-600 chars) para mejor precisión en búsquedas
-  // Reduces tokens inyectados al RAG cuando se recuperan documentos
+  // Chunking balanceado: 800 chars mantiene contexto completo sin perder precisión
+  // 150 overlap para continuidad entre chunks
   const splitter = new RecursiveCharacterTextSplitter({
-    chunkSize: 500,
-    chunkOverlap: 100,
+    chunkSize: 800,
+    chunkOverlap: 150,
   });
 
   const docs = await splitter.splitDocuments(rawDocs);
